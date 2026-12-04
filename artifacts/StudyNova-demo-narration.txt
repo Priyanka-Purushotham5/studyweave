@@ -1,0 +1,33 @@
+StudyNova — 90-second draft narration
+
+0:00–0:08
+Meet StudyNova: a workspace that turns scattered study materials into a connected learning path.
+
+0:08–0:18
+The concept graph shows how topics relate, their readiness, and the evidence behind each connection.
+
+0:18–0:28
+The material map organizes courses, exams, modules, and their saved sources in one place.
+
+0:28–0:37
+Students can add documents and online resources. The StudyNova browser extension also lets them capture a page directly from the browser.
+
+0:37–0:47
+Practice questions provide feedback so students can see where they need more work.
+
+0:47–0:57
+When an answer is missed, StudyNova traces the likely gap to a prerequisite—in this example, the chain rule.
+
+0:57–1:06
+Citations connect the explanation back to the supporting source, so students can inspect the evidence.
+
+1:06–1:16
+The revision plan turns those gaps into a prioritized next step.
+
+1:16–1:24
+Lecture captions can be reviewed, and flagged terms can be corrected in the workspace.
+
+1:24–1:30
+StudyNova: capture, connect, practice, and improve.
+
+This draft uses deterministic fixtures and simulated AI. It does not demonstrate real Gemini output or real YouTube transcription.
