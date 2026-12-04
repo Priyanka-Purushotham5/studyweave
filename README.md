@@ -10,6 +10,25 @@ Built by Danush, Priyanka and Rohith at HackUMass XIV. Priyanka led the AI servi
 
 > The hosted site uses a shared team login. Ask a team member for access; do not put credentials in issues, chat logs, screenshots or this repository. The screenshots below use demo data and may differ from the latest UI.
 
+## The problem: collecting material is not the same as learning it
+
+Exam preparation is scattered. A student might have lecture slides in one folder, a PDF of notes in another, model papers on a course site, and helpful websites or YouTube videos open in their browser. Saving links in a notes app can be quick, but those links can become a list the student never returns to. Uploading materials to an AI notebook can make them searchable, yet collecting and organizing each source still takes deliberate work.
+
+The harder problem comes later: **what should I study next, and is it relevant to my exam?** A general chat can answer questions or make a visual summary, but a student may have to repeatedly explain which class materials and papers matter, ask for another quiz, and work out why an answer was wrong. Repeated generation can also consume time and API quota. A saved resource or a confident answer alone does not show which prerequisite the student needs to review.
+
+## Our approach: capture once, study with context
+
+StudyNova connects collecting material with a source-backed practice loop:
+
+1. **Save at the point of discovery.** From an open webpage or YouTube tab, the Chrome extension lets the student choose a course, exam and module and save the resource directly to StudyNova. No copying a link into a separate notebook is required. [See how browser capture works](#how-browser-capture-works).
+2. **Keep class material organized by purpose.** PDFs and slides can be tagged as lecture material, notes, past papers or model papers. During a build, StudyNova tags concepts found in past and model papers and uses their frequency to help weight revision priorities.
+3. **Practice from the selected module.** The app generates questions using the module's extracted pages and concepts, checks their citations, and reuses eligible stored questions when available. The student can practice without rewriting the same instructions for every question. Reuse can reduce repeated generation, although builds and new questions still make AI requests; actual time, usage and cost savings have not been measured.
+4. **Understand the gap.** When an answer is missed, StudyNova follows prerequisite connections to suggest a possible or likely weak concept. The student can inspect the supporting source and use the revision path or plan to decide what to review next.
+
+StudyNova is designed to keep practice grounded in the student's selected materials rather than relying on the model's general knowledge alone. Students who want to explore further can add more sources to a module and ask questions against those materials. This is not currently a separate unrestricted, general-knowledge learning mode.
+
+Source checks reduce unsupported citations: the app checks whether quoted evidence appears on the cited page and can refuse an answer that lacks usable material. **They do not eliminate hallucinations or guarantee that an explanation is correct.** Students should still inspect the cited source.
+
 ![StudyNova concept web and source materials](docs/screenshots/02-concept-web.jpg)
 
 ## What students can do
@@ -45,6 +64,12 @@ The draft recording uses fixture data and simulated AI, and shows an earlier UI.
 3. Open a webpage or YouTube video, click the toolbar icon, choose the course, exam and module, and select **Save current tab**. Refresh the module to see the resource and its processing status.
 
 The extension is unpacked, not a published Chrome Web Store release. It captures content only after the user chooses to save it; browser-protected pages cannot be captured. See [extension/README.md](extension/README.md).
+
+### How browser capture works
+
+The extension uses Chrome's `activeTab` and scripting permissions to read the selected tab's URL, title and a limited amount of visible page text when the student chooses to save it. Its popup loads the course hierarchy so the student can choose where the resource belongs. The extension then locates an open StudyNova tab and performs the allowed API requests from that tab's origin, using its existing session cookie; it does not ask for or store the team password.
+
+Module B receives the resource, validates and sanitizes the captured input, and starts processing it for the selected module. The student can refresh StudyNova to see the resource and its processing state. For implementation details, see the [extension worker](extension/worker.js), [capture helpers](extension/capture.js), and [resource service](api/src/services/resources.ts).
 
 ## Screenshots
 
