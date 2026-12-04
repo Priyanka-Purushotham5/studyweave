@@ -3,8 +3,17 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { axe } from "jest-axe";
 import { Readiness } from "../src/components/Map";
 import { Practice } from "../src/components/Practice";
+import { SourceList } from "../src/components/Materials";
 
 afterEach(cleanup);
+
+it("opens a stored PDF in a new tab", () => {
+  render(<SourceList resources={[{ id: "r1", moduleId: "m1", type: "pdf", title: "Lecture PDF", extractionStatus: "done" }]} open={() => {}} link={() => "/api/resources/r1/file"}/>);
+  const link = screen.getByRole("link", { name: /Lecture PDF/ });
+  expect(link.getAttribute("href")).toBe("/api/resources/r1/file");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toContain("noopener");
+});
 
 describe("accessible study components", () => {
   it.each([

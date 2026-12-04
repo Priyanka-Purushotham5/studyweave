@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { ReactFlow, type Edge, type Node } from "@xyflow/react";
+import { Position, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import { BookOpen, ChevronDown, ChevronRight, FileText, Folder, GraduationCap } from "lucide-react";
-import type { Branch } from "../lib/study";
+import { layoutMaterialBranches, type Branch } from "../lib/study";
 import "@xyflow/react/dist/style.css";
 
 const icons = { subject: BookOpen, exam: GraduationCap, module: Folder, resource: FileText };
@@ -16,13 +16,15 @@ export function MaterialFlow({ branches, collapsed, open, toggle, zoom, setZoom 
   setZoom: (zoom: number) => void;
 }) {
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const offsets = [0, 0, 0, 0];
+  const positions = layoutMaterialBranches(branches);
   const nodes: Node[] = branches.map(branch => {
     const Icon = icons[branch.kind];
     const Chevron = collapsed.has(branch.id) ? ChevronRight : ChevronDown;
     return {
       id: branch.id,
-      position: { x: (branch.depth - 1) * 211 + 30, y: offsets[branch.depth - 1]++ * 76 + 54 },
+      position: positions.get(branch.id) ?? { x: 0, y: 0 },
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
       className: "material-flow-node",
       ariaRole: "group",
       data: { label: <div className="flow-branch">

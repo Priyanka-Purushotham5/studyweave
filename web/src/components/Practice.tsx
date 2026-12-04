@@ -9,7 +9,7 @@ type Run = (action: () => Promise<void>, retry?: boolean) => Promise<void>;
 
 export function Practice({ moduleId, concepts, resources, mode, findConceptModule, run, busy, onAttempt, onClear, onEvidence, onTrace }: {
   moduleId: string; concepts: Concept[]; resources: Resource[]; mode: "quiz" | "battle"; findConceptModule: (id: string) => string | undefined; run: Run; busy: boolean;
-  onAttempt: (result: AttemptResponse) => void; onClear: () => void;
+  onAttempt: (result: AttemptResponse, earnedModuleId: string) => void; onClear: () => void;
   onEvidence: (item: Evidence) => void; onTrace: (trace: Trace) => void;
 }) {
   const [session, setBattle] = useState<Battle>();
@@ -55,7 +55,7 @@ export function Practice({ moduleId, concepts, resources, mode, findConceptModul
       const result = await api.attempt({ questionId: question.id, conceptId, correct });
       setAnswered({ correct, result });
       setSeen(previous => [...previous, question.id]);
-      onAttempt(result);
+      onAttempt(result, findConceptModule(conceptId) ?? moduleId);
       if (attack) {
         const updated = recordAttack(battle, attack, correct, result.xp, result.trace?.rootConceptId);
         setBattle(updated);
@@ -70,15 +70,27 @@ export function Practice({ moduleId, concepts, resources, mode, findConceptModul
     window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
   }
 
-  return <section className="panel work-panel" aria-labelledby={`practice-${mode}`}>
+  return <section className={`panel work-panel${isBattle ? " battle-panel" : ""}`} aria-labelledby={`practice-${mode}`}>
     <div className="panel-head"><div className="panel-title"><span className="tile-icon">{isBattle ? <Zap size={18}/> : <CircleHelp size={18}/>}</span>
-      <div><h2 id={`practice-${mode}`}>{title}</h2><p>{isBattle ? "Master each concept before you run out of hearts." : "Test your understanding with questions from your materials."}</p></div>
+      <div><h2 id={`practice-${mode}`}>{title}</h2><p>{isBattle ? "Defeat this boss by mastering its prerequisite concepts." : "Test your understanding with questions from your materials."}</p></div>
     </div></div>
     <div className="panel-body workspace-form">
-      {isBattle && <div className="battle-status">
-        <span className="hearts" role="img" aria-label={`${battle.hearts} of 3 hearts`}>{[1, 2, 3].map(number => <Heart key={number} size={21} fill={number <= battle.hearts ? "currentColor" : "none"} aria-hidden="true"/>)}</span>
-        <label className="health-bar">Boss health · {battle.remaining.length}/{concepts.length}<progress max={Math.max(1, concepts.length)} value={battle.remaining.length}/></label>
-        <span className="tag"><Zap size={15}/> {battle.xp} XP</span>
+      {isBattle && <div className={`battle-arena${won ? " battle-arena-won" : ""}`}>
+        <div className="battle-arena-stars" aria-hidden="true"/>
+        <div className="battle-arena-copy"><span className="battle-kicker"><Zap size={13}/> KNOWLEDGE CHALLENGE</span>
+          <h3>{won ? "The boss is defeated!" : lost ? "Ready for another round?" : "Face the knowledge guardian"}</h3>
+          <p>{won ? "You worked through every concept in this battle." : lost ? "Review your materials and come back stronger." : "Each concept you clear brings you closer to victory."}</p>
+          <div className="battle-health-label"><span>Boss health</span><strong>{battle.remaining.length} / {concepts.length} concepts</strong></div>
+          <label className="battle-progress"><span className="sr-only">Boss health: {battle.remaining.length} concepts remaining</span><progress max={Math.max(1, concepts.length, battle.remaining.length)} value={battle.remaining.length}/></label>
+          <div className="battle-arena-stats"><span className="hearts" role="img" aria-label={`${battle.hearts} of 3 hearts`}>{[1, 2, 3].map(number => <Heart key={number} size={18} fill={number <= battle.hearts ? "currentColor" : "none"} aria-hidden="true"/>)}</span><span className="battle-xp"><Zap size={14}/> {battle.xp} XP</span></div>
+        </div>
+        <div className={`battle-boss${answered ? answered.correct ? " battle-boss-hit" : " battle-boss-attack" : ""}`} aria-hidden="true"><span className="battle-boss-orbit"/><svg viewBox="0 0 160 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M47 62C23 61 17 43 20 28c9 12 19 16 32 14M113 62c24-1 30-19 27-34-9 12-19 16-32 14" fill="#e9cf9b" stroke="#fff0d3" strokeWidth="3" strokeLinejoin="round"/>
+          <path d="M43 74c0-28 14-45 37-45s37 17 37 45v15H43z" fill="#677394" stroke="#c3cce2" strokeWidth="3"/><path d="M45 73h70v17H45z" fill="#384563"/><path d="M80 33v48M52 65h56" stroke="#f3c969" strokeWidth="5" strokeLinecap="round"/>
+          <path d="M49 88h62l-5 31-26 18-26-18z" fill="#dda676"/><path d="M51 105c10 5 19 5 29-.5 10 5.5 19 5.5 29 .5-2 20-13 32-29 39-16-7-27-19-29-39Z" fill="#6b3d32"/>
+          <path d="M59 94h11m20 0h11" stroke="#243149" strokeWidth="5" strokeLinecap="round"/><path d="M66 109c4-2 9-1 14 2 5-3 10-4 14-2" stroke="#d39568" strokeWidth="3" strokeLinecap="round"/>
+          <path d="M22 91v12m-6-6h12M132 12v10m-5-5h10" stroke="#f3c969" strokeWidth="3" strokeLinecap="round"/>
+        </svg><span className="battle-boss-shadow"/></div>
       </div>}
       {(won || lost) && <div className={`feedback ${won ? "positive" : "negative"}`} role="status">{won ? "Boss defeated. Module cleared!" : "Battle lost. Review your sources and try again."}</div>}
       {!question && !refused && !won && !lost && <button className="button primary" disabled={busy || !concepts.length} onClick={() => getQuestion()}>{isBattle ? "Start battle" : "Start quiz"} <ArrowRight size={16}/></button>}
@@ -102,7 +114,7 @@ export function Practice({ moduleId, concepts, resources, mode, findConceptModul
           {reveal && !answered && <div className="actions"><button className="button" disabled={busy} onClick={() => answer(false)}>I missed it</button><button className="button primary" disabled={busy} onClick={() => answer(true)}>I got it</button></div>}
         </>}
         {answered && <div className={`feedback ${answered.correct ? "positive" : "negative"}`} role="status">{answered.correct ? <Check size={17}/> : <X size={17}/>}
-          {answered.correct ? `Correct · +${answered.result.xp} XP` : `Incorrect · Answer: ${question.options.length ? question.options["ABCD".indexOf(question.answer)] : question.answer}`}</div>}
+          {answered.correct ? `${isBattle ? "Great hit! " : ""}Correct · +${answered.result.xp} XP` : `${isBattle ? "Keep going — every attempt helps. " : ""}Incorrect · Answer: ${question.options.length ? question.options["ABCD".indexOf(question.answer)] : question.answer}`}</div>}
         <div className="citation-list">{question.citations.map((item, index) => <Citation key={index} evidence={item} resources={resources} open={onEvidence}/>)}</div>
         {answered && <div className="actions">
           {answered.result.trace && <button className="button" onClick={() => onTrace(answered.result.trace!)}>Show learning gap</button>}

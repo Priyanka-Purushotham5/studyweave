@@ -74,18 +74,18 @@ export function Capture({ mod, run, busy, refresh, done }: {
   </form>;
 }
 
-export function SourceList({ resources, open, remove, busy = false }: {
-  resources: Resource[]; open: (resource: Resource) => void; remove?: (resource: Resource) => void; busy?: boolean;
+export function SourceList({ resources, open, link, remove, busy = false }: {
+  resources: Resource[]; open: (resource: Resource) => void; link?: (resource: Resource) => string | undefined; remove?: (resource: Resource) => void; busy?: boolean;
 }) {
   const [confirming, setConfirming] = useState("");
   return resources.length ? <div className="source-list">{resources.map(resource => {
     const Icon = resource.type === "youtube" ? Video : resource.type === "web" ? Link2 : FileText;
+    const href = link?.(resource);
+    const content = <><span className={`source-icon ${resource.type}`}><Icon size={16}/></span>
+      <span><strong>{resource.title}</strong><small>{resource.type.toUpperCase()}{resource.type === "youtube" ? " · Approximate timestamps" : ""}{resource.extractionStatus !== "done" ? ` · ${resource.extractionStatus === "pending" ? "Processing" : "Text unavailable"}` : ""}</small></span>
+      <ArrowUpRight size={15}/></>;
     return <div key={resource.id} className="source-item">
-      <button className="source-row" onClick={() => open(resource)}>
-        <span className={`source-icon ${resource.type}`}><Icon size={16}/></span>
-        <span><strong>{resource.title}</strong><small>{resource.type.toUpperCase()}{resource.type === "youtube" ? " · Approximate timestamps" : ""}{resource.extractionStatus !== "done" ? ` · ${resource.extractionStatus === "pending" ? "Processing" : "Text unavailable"}` : ""}</small></span>
-        <ArrowUpRight size={15}/>
-      </button>
+      {href ? <a className="source-row" href={href} target="_blank" rel="noopener noreferrer">{content}</a> : <button className="source-row" onClick={() => open(resource)}>{content}</button>}
       {remove && confirming !== resource.id && <button className="icon-button source-delete" aria-label={`Delete ${resource.title}`} title="Delete" disabled={busy} onClick={() => setConfirming(resource.id)}><Trash2 size={15}/></button>}
       {remove && confirming === resource.id && <div className="source-confirm" role="group" aria-label={`Confirm deleting ${resource.title}`}>
         <p>Delete <strong>{resource.title}</strong>? Concepts, links and questions that come only from it are removed too. This can't be undone.</p>

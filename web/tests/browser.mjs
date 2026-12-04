@@ -53,6 +53,60 @@ async function open(t, viewport = { width: 1440, height: 920 }) {
 
 const nav = (page, label) => page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: label });
 
+test("workspace breadcrumbs navigate through courses and modules", async t => {
+  const page = await open(t);
+  await page.locator(".breadcrumbs").getByRole("button", {name: "Workspace"}).click();
+  await page.getByRole("heading", {name: "Your workspace", exact: true}).waitFor();
+  await page.locator(".workspace-overview").getByRole("button", {name: /Neural Networks/}).click();
+  await page.getByRole("heading", {name: "Neural Networks", exact: true}).waitFor();
+  await page.locator(".workspace-overview").getByRole("button", {name: /Backpropagation/}).click();
+  await page.getByRole("heading", {name: "Backpropagation", exact: true}).waitFor();
+});
+
+test("concept build stays visible while other features remain usable", async t => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    let releaseJob, releaseGraph;
+    const jobGate = new Promise(resolve => { releaseJob = resolve; });
+    const graphGate = new Promise(resolve => { releaseGraph = resolve; });
+    window.releaseBuildJob = releaseJob;
+    window.releaseBuildGraph = releaseGraph;
+    let jobReleased = false;
+    window.fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.includes("/api/jobs/")) { await jobGate; jobReleased = true; }
+      if (jobReleased && url.includes("/api/graph")) await graphGate;
+      return original(input, init);
+    };
+  });
+  await page.getByRole("button", { name: "Build concept web" }).click();
+  await page.getByRole("progressbar", { name: /Building concept web for Backpropagation/ }).waitFor();
+  await nav(page, "Practice quiz").click();
+  await page.getByRole("button", { name: "Start quiz" }).click();
+  await page.locator(".question").waitFor();
+  await page.evaluate(() => window.releaseBuildJob());
+  await page.getByText(/Loading your concept web/).waitFor();
+  await page.evaluate(() => window.releaseBuildGraph());
+  await page.getByText("Concept web ready").waitFor();
+  assert.equal(await page.getByRole("progressbar", { name: /Building concept web/ }).count(), 0);
+});
+
+test("failed concept build stops the indicator and shows an error", async t => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.includes("/api/jobs/")) return Promise.resolve(new Response(JSON.stringify({ status: "failed", error: "AI unavailable" }), { headers: { "Content-Type": "application/json" } }));
+      return original(input, init);
+    };
+  });
+  await page.getByRole("button", { name: "Build concept web" }).click();
+  await page.getByText("Concept web could not be built").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Build concept web" }).isEnabled(), true);
+});
+
 test("study map opens both source citations and supports keyboard navigation in the outline", async t => {
   const page = await open(t);
   await page.getByRole("button", { name: /Gradient descent to Backpropagation/ }).click();

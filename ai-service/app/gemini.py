@@ -33,16 +33,6 @@ INLINE_AUDIO_LIMIT = 20 * 1024 * 1024  # above this, use the Files API
 BASE_URL = "https://generativelanguage.googleapis.com"
 
 
-def _google_reason(resp: httpx.Response) -> str:
-    """Google's own error message (never contains the key), shortened for logs and error bodies."""
-    try:
-        message = resp.json().get("error", {}).get("message", "")
-    except ValueError:
-        message = ""
-    message = " ".join(str(message).split())[:300]
-    return f": {message}" if message else ""
-
-
 def audio_path_for(size_bytes: int) -> str:
     return "files" if size_bytes > INLINE_AUDIO_LIMIT else "inline"
 
@@ -114,18 +104,25 @@ class RealGemini(GeminiClient):
         return {"x-goog-api-key": self.api_key}
 
     def _request(self, method: str, url: str, **kwargs) -> httpx.Response:
-        try:
-            resp = self.http.request(method, url, headers={**self._headers(), **kwargs.pop("headers", {})}, **kwargs)
-        except httpx.TimeoutException as exc:
-            raise ApiError("ai_unavailable", "Gemini timed out") from exc
-        except httpx.HTTPError as exc:
-            raise ApiError("ai_unavailable", "Could not reach Gemini") from exc
+        headers = {**self._headers(), **kwargs.pop("headers", {})}
+        # Retry only generation and embeddings: resumable uploads are not safely replayable.
+        retryable = url.endswith(":generateContent") or url.endswith(":batchEmbedContents")
+        for attempt in range(2 if retryable else 1):
+            try:
+                resp = self.http.request(method, url, headers=headers, **kwargs)
+            except httpx.TimeoutException as exc:
+                raise ApiError("ai_unavailable", "Gemini timed out") from exc
+            except httpx.HTTPError as exc:
+                raise ApiError("ai_unavailable", "Could not reach Gemini") from exc
+            if resp.status_code not in (429, 503) or attempt == 1 or not retryable:
+                break
+            self.sleep(0.5 * (2 ** attempt))
         if resp.status_code == 429:
             raise ApiError("rate_limited", "Gemini rate limit reached")
         if resp.status_code >= 500:
-            raise ApiError("ai_unavailable", f"Gemini error {resp.status_code}{_google_reason(resp)}")
+            raise ApiError("ai_unavailable", f"Gemini error {resp.status_code}")
         if resp.status_code >= 400:
-            raise ApiError("internal", f"Gemini rejected the request ({resp.status_code}){_google_reason(resp)}")
+            raise ApiError("internal", f"Gemini rejected the request ({resp.status_code})")
         return resp
 
     def _with_fallback(self, models: list[str], call):
@@ -156,8 +153,12 @@ class RealGemini(GeminiClient):
         }
         resp = self._request("POST", f"{BASE_URL}/v1beta/models/{model}:generateContent", json=body)
         try:
-            return resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-        except (KeyError, IndexError, ValueError) as exc:
+            parts = resp.json()["candidates"][0]["content"]["parts"]
+            result = "".join(p.get("text", "") for p in parts if not p.get("thought", False))
+            if not result:
+                raise ValueError("no answer text")
+            return result
+        except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
             raise ApiError("internal", "Gemini returned an unexpected response") from exc
 
     def _json_once(self, model: str, task: str, parts: list[dict]) -> dict:
@@ -185,13 +186,7 @@ class RealGemini(GeminiClient):
         model = f"models/{self.embed_model}"
         body = {"requests": [
             {"model": model, "content": {"parts": [{"text": t}]}, "outputDimensionality": EMBED_DIM} for t in texts]}
-        try:
-            resp = self._request("POST", f"{BASE_URL}/v1beta/{model}:batchEmbedContents", json=body)
-        except ApiError as err:  # one quick retry when overloaded or timed out
-            if err.code != "ai_unavailable":
-                raise
-            self.sleep(1.0)
-            resp = self._request("POST", f"{BASE_URL}/v1beta/{model}:batchEmbedContents", json=body)
+        resp = self._request("POST", f"{BASE_URL}/v1beta/{model}:batchEmbedContents", json=body)
         try:
             vectors = [e["values"] for e in resp.json()["embeddings"]]
         except (KeyError, ValueError) as exc:

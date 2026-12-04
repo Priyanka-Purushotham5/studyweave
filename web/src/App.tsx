@@ -20,6 +20,20 @@ const tabs = [
   { id: "captions", name: "Lecture captions", Icon: Captions },
   { id: "plan", name: "Revision plan", Icon: CalendarDays },
 ] as const;
+
+function BattleChallenger() {
+  return <span className="battle-challenger" aria-hidden="true">
+    <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="20" cy="20" r="19" fill="#382c3c" stroke="#f3c969" strokeOpacity=".5"/>
+      <path d="M10 16C6 15 5 11 5 8c2.4 2.6 4.4 3.4 7.2 3.4M30 16c4-1 5-5 5-8-2.4 2.6-4.4 3.4-7.2 3.4" fill="#e4d3a1" stroke="#f5e5be" strokeWidth="1.1" strokeLinejoin="round"/>
+      <path d="M11 19c0-6 3.4-10 9-10s9 4 9 10v4H11z" fill="#8e9ab8" stroke="#d2dcf0" strokeWidth="1.1"/>
+      <path d="M12 19h16v5H12z" fill="#536384"/><path d="M20 10v12M14 16h12" stroke="#f3c969" strokeWidth="1.5"/>
+      <path d="M13 23h14l-1.4 6.3L20 33l-5.6-3.7z" fill="#e1ad78"/><path d="M13 26c2 1 4 1 7-.2 3 1.2 5 1.2 7 .2-.8 4.2-3.3 7-7 8.5-3.7-1.5-6.2-4.3-7-8.5Z" fill="#87553d"/>
+      <path d="M15.2 23.7h3M21.8 23.7h3" stroke="#263047" strokeWidth="1.5" strokeLinecap="round"/>
+      <path className="battle-spark" d="M30 4v4m-2-2h4" stroke="#f3c969" strokeWidth="1.3" strokeLinecap="round"/>
+    </svg>
+  </span>;
+}
 type Screen = typeof tabs[number]["id"];
 type Detail = { concept: Concept } | { edge: Edge } | { evidence: Evidence } | { resource: Resource };
 const demo = import.meta.env.VITE_MOCK === "1";
@@ -45,18 +59,23 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
+  const [buildStatus, setBuildStatus] = useState<{ moduleId: string; moduleName: string; phase: "starting" | "building" | "loading" | "done" | "failed"; error?: string }>();
+  const [workspaceView, setWorkspaceView] = useState<"module" | "workspace" | "course">("module");
   const [preferences, setPreferences] = useState(() => readSaved("studyweave-preferences", initialPrefs));
   const [cleared, setCleared] = useState<string[]>(() => readSaved("studyweave-cleared", []));
-  const [xp, setXp] = useState(() => readSaved("studyweave-xp", 0));
+  const [xpByModule, setXpByModule] = useState<Record<string, number>>(() => readSaved("studynova-xp-by-module", {}));
   const [minutes, setMinutes] = useState(30);
   const [plan, setPlan] = useState<RevisionPlan>();
   const [createKind, setCreateKind] = useState<"subjects" | "exams" | "modules">("subjects");
   const [askValue, setAskValue] = useState("");
   const [answer, setAnswer] = useState<AnswerResponse>();
   const lock = useRef(false);
+  const buildLock = useRef(false);
   const graphVersion = useRef(0);
 
   const subject = tree.subjects.find(item => item.id === subjectId) ?? tree.subjects[0];
+  const activeSubject = useRef(subject?.id);
+  activeSubject.current = subject?.id;
   const exam = subject?.exams.find(item => item.id === examId) ?? subject?.exams[0];
   const mod = exam?.modules.find(item => item.id === moduleId) ?? exam?.modules[0];
   const currentGraph = graphSubject === subject?.id ? graph : emptyGraph;
@@ -125,9 +144,10 @@ export default function App() {
     document.documentElement.dataset.motion = String(preferences.motion);
   }, [preferences]);
   useEffect(() => { localStorage.setItem("studyweave-cleared", JSON.stringify(cleared)); }, [cleared]);
-  useEffect(() => { localStorage.setItem("studyweave-xp", JSON.stringify(xp)); }, [xp]);
+  useEffect(() => { localStorage.setItem("studynova-xp-by-module", JSON.stringify(xpByModule)); }, [xpByModule]);
 
   function showScreen(next: Screen) {
+    setWorkspaceView("module");
     setSeekTime(undefined);
     if (next === "quiz" || next === "battle") {
       setPracticeModes(previous => previous.includes(next) ? previous : [...previous, next]);
@@ -141,7 +161,7 @@ export default function App() {
       const parent = course.exams.find(test => test.modules.some(item => item.id === id));
       if (!parent) continue;
       if (id !== mod?.id) { setTrace(null); setReview(undefined); }
-      setSubject(course.id); setExam(parent.id); setModule(id); setScreen(nextScreen);
+      setSubject(course.id); setExam(parent.id); setModule(id); setScreen(nextScreen); setWorkspaceView("module");
       return;
     }
   }
@@ -159,9 +179,9 @@ export default function App() {
     setDetail({ resource });
   }
 
-  function onAttempt(result: AttemptResponse) {
+  function onAttempt(result: AttemptResponse, earnedModuleId: string) {
     setGraph(previous => ({ ...previous, nodes: previous.nodes.map(node => node.id in result.readiness ? { ...node, readiness: result.readiness[node.id] } : node) }));
-    setXp(previous => previous + result.xp);
+    setXpByModule(previous => ({ ...previous, [earnedModuleId]: (previous[earnedModuleId] ?? 0) + result.xp }));
     setTrace(result.trace);
     setReview(undefined);
   }
@@ -182,7 +202,7 @@ export default function App() {
         setSubject(tree.subjects.find(item => item.exams.some(exam => exam.id === data.get("parent")))?.id ?? "");
         setExam(String(data.get("parent"))); setModule(newItem.id);
       }
-      setScreen("map"); setTrace(null); setReview(undefined); setModal(undefined);
+      setScreen("map"); setWorkspaceView(createKind === "subjects" ? "course" : createKind === "modules" ? "module" : "course"); setTrace(null); setReview(undefined); setModal(undefined);
     }, false);
   }
 
@@ -198,14 +218,26 @@ export default function App() {
   }
 
   function build() {
-    if (!mod || !subject) return;
-    let jobId = "";
-    void run(async () => {
-      jobId ||= (await api.build(mod.id)).jobId;
-      await waitForJob(() => api.job(jobId), () => { jobId = ""; });
-      await refreshGraph(subject.id);
-      setNotice("Concept web is ready.");
-    });
+    if (!mod || !subject || buildLock.current) return;
+    const moduleId = mod.id, moduleName = mod.name, courseId = subject.id;
+    buildLock.current = true;
+    setBuildStatus({ moduleId, moduleName, phase: "starting" });
+    void (async () => {
+      try {
+        const { jobId } = await api.build(moduleId);
+        setBuildStatus({ moduleId, moduleName, phase: "building" });
+        await waitForJob(() => api.job(jobId));
+        setBuildStatus({ moduleId, moduleName, phase: "loading" });
+        if (activeSubject.current === courseId) await refreshGraph(courseId);
+        else await api.graph(courseId);
+        setBuildStatus({ moduleId, moduleName, phase: "done" });
+        setNotice(`Concept web for ${moduleName} is ready.`);
+      } catch (error) {
+        setBuildStatus({ moduleId, moduleName, phase: "failed", error: error instanceof Error ? error.message : "Build failed. Please try again." });
+      } finally {
+        buildLock.current = false;
+      }
+    })();
   }
 
   function ask(prompt: { question: string } | { kind: "formula_sheet" }) {
@@ -226,17 +258,17 @@ export default function App() {
   return <div className="app-shell">
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar" aria-label="Study workspace">
-      <a className="brand" href="#" onClick={event => { event.preventDefault(); setScreen("map"); }}><span className="brand-icon"><Sparkles size={20}/></span><span>StudyNova</span></a>
+      <a className="brand" href="#" onClick={event => { event.preventDefault(); setScreen("map"); setWorkspaceView("workspace"); }}><span className="brand-icon"><Sparkles size={20}/></span><span>StudyNova</span></a>
       <div className="sidebar-body">
         <div className="sidebar-label">Workspace</div>
         <nav aria-label="Workspace">
-          {tabs.filter(({ id }) => !publicDemo || (id !== "captions" && id !== "plan")).map(({ id, name, Icon }) => <button key={id} type="button" aria-current={screen === id ? "page" : undefined} onClick={() => showScreen(id)}><Icon size={18}/><span>{name}</span>{screen === id && <span className="nav-indicator"/>}</button>)}
+          {tabs.filter(({ id }) => !publicDemo || (id !== "captions" && id !== "plan")).map(({ id, name, Icon }) => <button key={id} type="button" aria-current={screen === id ? "page" : undefined} onClick={() => showScreen(id)}>{id === "battle" ? <BattleChallenger/> : <Icon size={18}/>}<span>{name}</span>{screen === id && <span className="nav-indicator"/>}</button>)}
         </nav>
         <div className="sidebar-label courses-label"><span>Courses</span>{!publicDemo && <button className="icon-button" aria-label="Create course, exam, or module" title="Create course, exam, or module" onClick={() => { setCreateKind(subject ? "modules" : "subjects"); setModal("create"); }}><Plus size={17}/></button>}</div>
         <nav className="course-nav" aria-label="Courses">{tree.subjects.map(course => <div key={course.id}>
-          <button onClick={() => { setSubject(course.id); setExam(""); setModule(""); setTrace(null); setReview(undefined); setScreen("map"); }}><span className="course-icon"><GraduationCap size={15}/></span><span>{course.name}</span></button>
+          <button onClick={() => { setSubject(course.id); setExam(""); setModule(""); setTrace(null); setReview(undefined); setScreen("map"); setWorkspaceView("course"); }}><span className="course-icon"><GraduationCap size={15}/></span><span>{course.name}</span></button>
           {subject?.id === course.id && course.exams.map(test => <div className="course-exam" key={test.id}>
-            <button onClick={() => { setExam(test.id); setModule(""); setTrace(null); setReview(undefined); setScreen("map"); }}><ChevronRight size={13}/><span>{test.name}</span></button>
+            <button onClick={() => { setExam(test.id); setModule(""); setTrace(null); setReview(undefined); setScreen("map"); setWorkspaceView("course"); }}><ChevronRight size={13}/><span>{test.name}</span></button>
             {exam?.id === test.id && test.modules.map(item => <button key={item.id} className="course-module" aria-current={mod?.id === item.id ? "location" : undefined} onClick={() => selectModule(item.id)}><span className="course-dot"/><span>{item.name}</span></button>)}
           </div>)}
         </div>)}</nav>
@@ -245,18 +277,53 @@ export default function App() {
     </aside>
     <div className="content">
       <header className="topbar">
-        <div className="breadcrumbs"><LayoutGrid size={17}/><span>Workspace</span>{subject && <><ChevronRight size={14}/><span>{subject.name}</span></>}{exam && <><ChevronRight size={14}/><strong>{exam.name}</strong></>}</div>
+        <div className="breadcrumbs"><LayoutGrid size={17}/><button type="button" onClick={() => setWorkspaceView("workspace")}>Workspace</button>{subject && workspaceView !== "workspace" && <><ChevronRight size={14}/><button type="button" onClick={() => setWorkspaceView("course")}>{subject.name}</button></>}{exam && workspaceView === "module" && <><ChevronRight size={14}/><strong>{exam.name}</strong></>}</div>
         <div className="actions">
           {demo && <span className="demo-badge"><span/> Demo</span>}
           {import.meta.env.VITE_SESSION_AUTH === "1" && <form method="post" action="/auth/logout"><button className="button" type="submit">Sign out</button></form>}
           <button className="icon-button" aria-label="Refresh workspace" title="Refresh workspace" disabled={busy} onClick={() => void run(async () => { await refresh(); if (subject) await refreshGraph(subject.id); })}><RefreshCw size={17}/></button>
-          {!publicDemo && <button className="button primary top-add" disabled={!mod || busy} onClick={() => setModal("capture")}><Plus size={17}/> Add material</button>}
+          {!publicDemo && <button className="button primary top-add" disabled={!mod || busy || workspaceView !== "module"} onClick={() => setModal("capture")}><Plus size={17}/> Add material</button>}
         </div>
       </header>
       <main id="main" className="main" tabIndex={-1}>
         {error && !modal && <ErrorBanner error={error.value} retry={error.retry} dismiss={() => setError(undefined)}/>}
+        {buildStatus && <div className={`build-progress build-progress-${buildStatus.phase}`} role="status" aria-live="polite">
+          <div className="build-progress-heading"><span className="build-progress-icon"><Sparkles size={17}/></span><div><strong>{buildStatus.phase === "done" ? "Concept web ready" : buildStatus.phase === "failed" ? "Concept web could not be built" : "Building concept web"}</strong><span>{buildStatus.moduleName} · {buildStatus.phase === "starting" ? "Starting…" : buildStatus.phase === "building" ? "Analyzing materials and connecting concepts…" : buildStatus.phase === "loading" ? "Loading your concept web…" : buildStatus.phase === "failed" ? buildStatus.error : "Ready to explore."}</span></div>
+            {buildStatus.phase === "done" && <button className="build-progress-open" onClick={() => { selectModule(buildStatus.moduleId); setBuildStatus(undefined); }}>Open map <ArrowRight size={14}/></button>}
+            {(buildStatus.phase === "done" || buildStatus.phase === "failed") && <button className="icon-button build-progress-close" aria-label="Dismiss build status" onClick={() => setBuildStatus(undefined)}><X size={16}/></button>}</div>
+          {buildStatus.phase !== "done" && buildStatus.phase !== "failed" && <><div className="build-progress-track" role="progressbar" aria-label={`Building concept web for ${buildStatus.moduleName}`} aria-valuetext="In progress"><span/></div><p>You can keep using StudyNova while this runs.</p></>}
+        </div>}
         <span className="sr-only" role="status">{busy ? "Working…" : notice}</span>
-        {mod ? <>
+        {workspaceView !== "module" ? <section className="workspace-overview" aria-labelledby="overview-title">
+          <div className="overview-hero">
+            <div className="overview-hero-copy">
+              <div className="overview-eyebrow"><Sparkles size={15}/> YOUR STUDY SPACE</div>
+              <h1 id="overview-title">{workspaceView === "workspace" ? "Your workspace" : subject?.name ?? "Course"}</h1>
+              <p>{workspaceView === "workspace" ? "Everything you’re learning, all in one place." : "Your materials and modules, ready when you are."}</p>
+              {workspaceView === "workspace" && mod && <button className="overview-resume" onClick={() => selectModule(mod.id)}>Continue {mod.name} <ArrowRight size={16}/></button>}
+            </div>
+            <div className="overview-art" aria-hidden="true"><span className="overview-orbit orbit-one"/><span className="overview-orbit orbit-two"/><span className="overview-art-icon"><Sparkles size={34}/></span><i/><i/><i/></div>
+          </div>
+          {workspaceView === "workspace" ? <>
+            <div className="overview-section-head"><div><span className="overview-kicker">YOUR LIBRARY</span><h2>Courses <span>{tree.subjects.length}</span></h2><p>Pick up where you left off, or explore a course.</p></div>
+              {!publicDemo && <button className="overview-add" onClick={() => { setCreateKind("subjects"); setModal("create"); }}><Plus size={16}/> New course</button>}</div>
+            <div className="overview-cards">{tree.subjects.map((course, index) => {
+              const modules = course.exams.flatMap(item => item.modules);
+              const materials = modules.reduce((sum, item) => sum + item.resources.length, 0);
+              return <button className="overview-card" key={course.id} onClick={() => { setSubject(course.id); setExam(""); setModule(""); setWorkspaceView("course"); }}>
+                <span className={`overview-card-icon tone-${index % 4}`}><BookOpen size={22}/></span><span className="overview-card-arrow"><ArrowUpRight size={18}/></span>
+                <span className="overview-card-label">COURSE</span><strong>{course.name}</strong>
+                <span className="overview-card-meta"><span><FolderOpen size={14}/> {modules.length} {modules.length === 1 ? "module" : "modules"}</span><span><FileStack size={14}/> {materials} {materials === 1 ? "material" : "materials"}</span></span>
+                <span className="overview-card-action">Explore course <ArrowRight size={15}/></span>
+              </button>;
+            })}</div>
+            {!tree.subjects.length && <div className="overview-empty">Your courses will appear here once you create one.</div>}
+          </> : <div className="overview-course-sections">
+            <div className="overview-section-head"><div><span className="overview-kicker">COURSE CONTENT</span><h2>Your modules</h2><p>Choose a module to open its study map.</p></div></div>
+            {subject?.exams.map(test => <div className="overview-exam" key={test.id}><div className="overview-exam-title"><span className="overview-exam-icon"><GraduationCap size={18}/></span><div><h3>{test.name}</h3><p>{test.modules.length} {test.modules.length === 1 ? "module" : "modules"}</p></div></div><div className="overview-cards overview-module-cards">{test.modules.map(item => <button className="overview-card overview-module-card" key={item.id} onClick={() => selectModule(item.id)}><span className="overview-card-icon tone-1"><FolderOpen size={20}/></span><span className="overview-card-arrow"><ArrowUpRight size={18}/></span><span className="overview-card-label">MODULE</span><strong>{item.name}</strong><span className="overview-card-meta"><span><FileStack size={14}/> {item.resources.length} {item.resources.length === 1 ? "material" : "materials"}</span></span><span className="overview-card-action">Open module <ArrowRight size={15}/></span></button>)}</div>{!test.modules.length && <p className="overview-empty">No modules in this exam yet.</p>}</div>)}
+            {!subject?.exams.length && <div className="overview-empty">This course doesn’t have any exams yet.</div>}
+          </div>}
+        </section> : mod ? <>
           <section className="hero" aria-labelledby="module-title">
             <div className="hero-pattern" aria-hidden="true"/>
             <div className="hero-content"><div className="eyebrow"><FolderOpen size={15}/> Study module {isCleared && <Readiness cleared/>}</div>
@@ -276,7 +343,7 @@ export default function App() {
             <div className="stat"><span className="tile-icon"><Network size={19}/></span><div><span>Concepts</span><strong>{concepts.length}</strong></div></div>
             <div className="stat"><span className="tile-icon blue"><FileStack size={18}/></span><div><span>Materials</span><strong>{mod.resources.length}</strong></div></div>
             <div className="stat"><span className="tile-icon amber"><Target size={19}/></span><div><span>Readiness</span><strong>{average == null ? "—" : `${average}%`}</strong></div></div>
-            <div className="stat"><span className="tile-icon violet"><Zap size={18}/></span><div><span>Earned XP</span><strong>{xp}</strong></div></div>
+            <div className="stat"><span className="tile-icon violet"><Zap size={18}/></span><div><span>Earned XP</span><strong>{xpByModule[mod.id] ?? 0}</strong></div></div>
           </div>
           <div className="workspace-grid">
             <div className="workspace-main">
@@ -305,8 +372,8 @@ export default function App() {
                 <div className="panel-head"><div className="panel-title"><span className="tile-icon blue"><BookOpen size={17}/></span><div><h2 id="materials-title">Materials</h2><p>{mod.resources.length} {mod.resources.length === 1 ? "source" : "sources"} in this module</p></div></div>
                   {!publicDemo && <button className="icon-button" aria-label="Add a source" title="Add a source" disabled={busy} onClick={() => setModal("capture")}><Plus size={19}/></button>}
                 </div>
-                <SourceList resources={mod.resources} open={openResource} busy={busy} remove={publicDemo ? undefined : removeSource}/>
-                {!publicDemo && <div className="panel-footer"><button className="button wide" disabled={busy || !mod.resources.some(item => item.extractionStatus === "done")} onClick={build}><Sparkles size={16}/> Build concept web</button></div>}
+                <SourceList resources={mod.resources} open={openResource} link={resource => !demo && !publicDemo && (resource.url || resource.type === "pdf" || resource.type === "pptx") ? resourceUrl(resource, apiUrl) : undefined} busy={busy} remove={publicDemo ? undefined : removeSource}/>
+                {!publicDemo && <div className="panel-footer"><button className="button wide" disabled={busy || buildStatus?.phase === "starting" || buildStatus?.phase === "building" || buildStatus?.phase === "loading" || !mod.resources.some(item => item.extractionStatus === "done")} onClick={build}><Sparkles size={16}/> {buildStatus?.moduleId === mod.id && (buildStatus.phase === "starting" || buildStatus.phase === "building" || buildStatus.phase === "loading") ? "Building concept web…" : "Build concept web"}</button></div>}
               </section>
               {!publicDemo && screen !== "plan" && <section className="plan-card" aria-labelledby="next-title"><span className="tile-icon"><CalendarDays size={19}/></span><div><h2 id="next-title">Plan your revision</h2><p>Set a daily study budget for {exam?.name?.toLowerCase() ?? "your exam"}.</p><button onClick={() => setScreen("plan")}>View plan <ArrowRight size={15}/></button></div></section>}
             </div>

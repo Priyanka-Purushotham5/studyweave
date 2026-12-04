@@ -2,12 +2,25 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { startBattle, nextAttack, recordAttack } from "../src/lib/battleEngine.ts";
-import { applyCorrection, colorFor, treeToNodes } from "../src/lib/study.ts";
+import { applyCorrection, colorFor, layoutMaterialBranches, treeForModule, treeToNodes } from "../src/lib/study.ts";
 import { capturePayload, retryNetwork, selection, serverAddress, suggestModule } from "../../extension/capture.js";
 
 const fixture = name => JSON.parse(readFileSync(new URL(`../../fixtures/${name}.json`, import.meta.url)));
 const tree = fixture("tree");
 const lecture = fixture("lecture");
+
+test("material map isolates the selected module and centers parents over descendants", () => {
+  const source = { subjects: [{ id: "s1", name: "Course", exams: [{ id: "e1", name: "Exam", modules: [
+    { id: "m1", name: "First", resources: [{ id: "r1", title: "One" }, { id: "r2", title: "Two" }] },
+    { id: "m2", name: "Second", resources: [{ id: "r3", title: "Three" }] },
+  ] }] }] };
+  const branches = treeToNodes(treeForModule(source, "m1")).nodes;
+  assert.deepEqual(branches.map(node => node.id), ["s1", "e1", "m1", "r1", "r2"]);
+  const positions = layoutMaterialBranches(branches);
+  assert.equal(positions.get("m1").y, (positions.get("r1").y + positions.get("r2").y) / 2);
+  assert.deepEqual(treeForModule(source, "missing").subjects, []);
+  assert.equal(source.subjects[0].exams[0].modules.length, 2);
+});
 
 test("material map excludes a collapsed module’s descendants", () => {
   const full = treeToNodes(tree);

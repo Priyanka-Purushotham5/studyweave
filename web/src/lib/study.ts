@@ -31,6 +31,36 @@ export function treeToNodes(tree: Tree, collapsed: ReadonlySet<string> = new Set
   return { nodes, edges };
 }
 
+/** Show the selected module and its ancestors without leaking sibling materials into its map. */
+export function treeForModule(tree: Tree, moduleId: string): Tree {
+  for (const subject of tree.subjects) {
+    for (const exam of subject.exams) {
+      const selected = exam.modules.find(mod => mod.id === moduleId);
+      if (selected) return { ...tree, subjects: [{ ...subject, exams: [{ ...exam, modules: [selected] }] }] };
+    }
+  }
+  return { ...tree, subjects: [] };
+}
+
+/** Place each parent at the center of its visible descendants, keeping subtrees together. */
+export function layoutMaterialBranches(branches: Branch[]) {
+  const children = new Map<string, Branch[]>();
+  for (const branch of branches) {
+    if (branch.parent) children.set(branch.parent, [...(children.get(branch.parent) ?? []), branch]);
+  }
+  const positions = new Map<string, { x: number; y: number }>();
+  let nextRow = 0;
+  function visit(branch: Branch): number {
+    const descendants = children.get(branch.id) ?? [];
+    const rows = descendants.map(visit);
+    const row = rows.length ? (rows[0] + rows[rows.length - 1]) / 2 : nextRow++;
+    positions.set(branch.id, { x: (branch.depth - 1) * 211 + 30, y: row * 76 + 54 });
+    return row;
+  }
+  for (const branch of branches) if (!branch.parent) { visit(branch); nextRow += 0.5; }
+  return positions;
+}
+
 export function colorFor(readiness?: number | null, cleared = false) {
   if (cleared) return { key: "cleared", label: "Cleared", icon: "★" };
   if (readiness == null) return { key: "untested", label: "Untested", icon: "○" };

@@ -102,7 +102,7 @@ def test_google_error_message_is_included_without_the_key():
     with pytest.raises(ApiError) as e:
         g.generate_json("glossary", {})
     assert e.value.code == "internal" and "(404)" in e.value.message
-    assert "is not found" in e.value.message and "secret-key" not in e.value.message
+    assert "is not found" not in e.value.message and "secret-key" not in e.value.message
 
 
 def test_error_without_json_body_still_maps():
@@ -135,7 +135,29 @@ def test_overloaded_model_falls_back_to_the_next(chain):
         return ok_json({"terms": []})
     g = real(handler)
     assert g.generate_json("glossary", {}) == {"terms": []}
-    assert seen == ["primary", "second"] and g.last_model == "second"
+    assert seen == ["primary", "primary", "second"] and g.last_model == "second"
+
+
+def test_transient_error_retries_once_then_succeeds():
+    responses = iter([httpx.Response(429), ok_json({"terms": []})])
+    delays = []
+    g = RealGemini(api_key="secret", client=httpx.Client(transport=httpx.MockTransport(lambda req: next(responses))),
+                   sleep=delays.append)
+    assert g.generate_json("glossary", {}) == {"terms": []}
+    assert delays == [0.5]
+
+
+def test_generate_skips_thought_parts_and_combines_answer_parts():
+    response = {"modelVersion": "gemini-3.6-flash", "candidates": [{"content": {"parts": [
+        {"thought": True, "text": "private reasoning"}, {"text": '{"terms":'}, {"text": ' []}'}]}}]}
+    assert real(lambda req: httpx.Response(200, json=response)).generate_json("glossary", {}) == {"terms": []}
+
+
+def test_provider_error_body_never_reaches_client():
+    g = real(lambda req: httpx.Response(400, json={"error": {"message": "secret-key"}}), key="secret-key")
+    with pytest.raises(ApiError) as error:
+        g.generate_json("glossary", {})
+    assert "secret-key" not in str(error.value)
 
 
 def test_model_not_served_404_and_rate_limit_also_fall_back(chain):
@@ -172,7 +194,7 @@ def test_deadline_stops_further_fallbacks(chain):
     g = real(handler, deadline=50, clock=lambda: next(ticks))
     with pytest.raises(ApiError):
         g.generate_json("glossary", {})
-    assert seen == ["primary"]
+    assert seen == ["primary", "primary"]
 
 
 def test_embed_retries_once_when_overloaded():
