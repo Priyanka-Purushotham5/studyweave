@@ -1,33 +1,66 @@
 # StudyNova
 
-**Turn the materials you already study from into a connected, source-backed study space.**
+### Save it while you browse. Study what matters when it counts.
 
-StudyNova brings PDFs, slide decks, web pages and YouTube links into a course workspace. It extracts concepts from those materials, connects related ideas, generates cited practice questions, and helps a learner trace a missed answer back through prerequisite concepts.
+Your slides say one thing. Your model paper tests another. That useful YouTube video is buried somewhere in your notes.
+
+**StudyNova brings them into one course workspace—and turns them into a source-backed path from “I got this wrong” to “here’s what to review.”**
+
+[Open the team demo](https://studynova.ink) · [Watch the draft demo](artifacts/StudyNova-demo-90s.mp4) · [See the workflow](#how-the-study-loop-works) · [Danush’s contributions](#danushs-contributions--backend-data-and-deployment) · [Run locally](#run-locally)
+
+> **Team demo:** The hosted workspace requires the shared team login. Screenshots and the draft recording use fixture data; the recording shows an earlier UI and simulated AI.
+
+![Animated StudyNova workflow: capture a page or video, organize it in a module, practice with cited questions, and trace a likely learning gap](docs/visuals/study-loop.gif)
+
+[Prefer a still image? View the non-animated workflow.](docs/visuals/study-loop-static.png)
+
+## The problem: the useful stuff gets scattered
+
+A student preparing for an exam may have lecture slides, PDFs, notes, past papers, websites and YouTube videos spread across several places. It is easy to save a link for later; it is much harder to remember **where it belongs, what it supports, and which part is worth revisiting before the exam**.
+
+| The moment | What gets in the way |
+| --- | --- |
+| **“This video explains it!”** | The link gets copied somewhere else—and may never be opened again. |
+| **“Quiz me for this exam.”** | The student must gather and organize class material and decide which sources to use. |
+| **“I got it wrong.”** | A correct answer alone may not reveal the earlier concept the student needs to review. |
+
+## How the study loop works
+
+| | In StudyNova | Why it matters |
+| --- | --- | --- |
+| **1 · Capture** | Save an open webpage or YouTube tab from the Chrome extension into a chosen course, exam and module. | Collect useful material while it is still in front of you. [How capture works](#how-browser-capture-works). |
+| **2 · Connect** | Build a concept web from the selected module's materials; inspect the cited source for a concept or connection. | Move from a pile of resources to a map of related ideas. |
+| **3 · Practice** | Generate cited questions from module material and reuse eligible stored questions. | Return to practice without rewriting the same instructions for each question. |
+| **4 · Trace & revise** | Follow prerequisite links after a missed answer; use tagged past and model papers to help weight revision priorities. | See a possible gap and choose a more focused next step. |
+
+> **The distinctive idea is the connected workflow:** browser capture → course organization → cited practice → prerequisite tracing. Each step keeps the student's own materials close to the learning decision.
+
+<details>
+<summary><strong>Try the story: what happens after a wrong answer?</strong></summary>
+
+Imagine a student misses a question about **backpropagation**. StudyNova follows the prerequisite edges in the concept web and may identify the **chain rule** as a possible or likely gap. The learner can open the supporting slide citation and use the revision path to review before trying again. The label is a heuristic, not a diagnosis.
+
+</details>
+
+<details>
+<summary><strong>What do model papers actually change?</strong></summary>
+
+When a resource is tagged as a past or model paper, the build process identifies concepts that appear in those papers. The revision planner can give more weight to concepts that appear across papers. Questions still use the selected module's available pages; tagging a paper does **not** currently guarantee that every question is taken only from that paper.
+
+</details>
+
+<details>
+<summary><strong>Does this mean zero hallucinations or AI cost?</strong></summary>
+
+No. StudyNova checks whether supporting quotes occur on the cited pages and can refuse an answer without usable material, but quote verification does not guarantee that an interpretation is correct. Stored questions and cached AI results can avoid some repeated requests; builds and new questions still use AI calls. Time, token and cost savings have not been measured.
+
+</details>
+
+### How is this different from an AI notebook?
+
+Tools such as [Google's notebook experience](https://support.google.com/gemininotebook/answer/16215270?co=GENIE.Platform%3DDESKTOP&hl=en) can also import web and YouTube sources, and [generate quizzes](https://support.google.com/gemininotebook/answer/16958963?hl=en). StudyNova's focus is the **combination** of an extension-based capture flow, course/exam/module organization, paper-informed revision weights, and a deterministic walk through prerequisite concepts after a missed answer. This is a description of StudyNova's design, not a claim that another product lacks every individual feature.
 
 Built by Danush, Priyanka and Rohith at HackUMass XIV. Priyanka led the AI service, Danush led the API, data and deployment work, and Rohith led the web app and Chrome extension; integration and testing were collaborative. Read the [HackUMass project write-up](https://dev.to/priyankapurushothamumass/studynova-a-study-tool-that-shows-its-sources-built-at-hackumass-xiv-6b).
-
-[Open the team demo](https://studynova.ink) · [Features](#what-students-can-do) · [Screenshots](#screenshots) · [Run locally](#run-locally) · [Danush’s contributions](#danushs-contributions--backend-data-and-deployment) · [Testing](#testing)
-
-> The hosted site uses a shared team login. Ask a team member for access; do not put credentials in issues, chat logs, screenshots or this repository. The screenshots below use demo data and may differ from the latest UI.
-
-## The problem: collecting material is not the same as learning it
-
-Exam preparation is scattered. A student might have lecture slides in one folder, a PDF of notes in another, model papers on a course site, and helpful websites or YouTube videos open in their browser. Saving links in a notes app can be quick, but those links can become a list the student never returns to. Uploading materials to an AI notebook can make them searchable, yet collecting and organizing each source still takes deliberate work.
-
-The harder problem comes later: **what should I study next, and is it relevant to my exam?** A general chat can answer questions or make a visual summary, but a student may have to repeatedly explain which class materials and papers matter, ask for another quiz, and work out why an answer was wrong. Repeated generation can also consume time and API quota. A saved resource or a confident answer alone does not show which prerequisite the student needs to review.
-
-## Our approach: capture once, study with context
-
-StudyNova connects collecting material with a source-backed practice loop:
-
-1. **Save at the point of discovery.** From an open webpage or YouTube tab, the Chrome extension lets the student choose a course, exam and module and save the resource directly to StudyNova. No copying a link into a separate notebook is required. [See how browser capture works](#how-browser-capture-works).
-2. **Keep class material organized by purpose.** PDFs and slides can be tagged as lecture material, notes, past papers or model papers. During a build, StudyNova tags concepts found in past and model papers and uses their frequency to help weight revision priorities.
-3. **Practice from the selected module.** The app generates questions using the module's extracted pages and concepts, checks their citations, and reuses eligible stored questions when available. The student can practice without rewriting the same instructions for every question. Reuse can reduce repeated generation, although builds and new questions still make AI requests; actual time, usage and cost savings have not been measured.
-4. **Understand the gap.** When an answer is missed, StudyNova follows prerequisite connections to suggest a possible or likely weak concept. The student can inspect the supporting source and use the revision path or plan to decide what to review next.
-
-StudyNova is designed to keep practice grounded in the student's selected materials rather than relying on the model's general knowledge alone. Students who want to explore further can add more sources to a module and ask questions against those materials. This is not currently a separate unrestricted, general-knowledge learning mode.
-
-Source checks reduce unsupported citations: the app checks whether quoted evidence appears on the cited page and can refuse an answer that lacks usable material. **They do not eliminate hallucinations or guarantee that an explanation is correct.** Students should still inspect the cited source.
 
 ![StudyNova concept web and source materials](docs/screenshots/02-concept-web.jpg)
 
